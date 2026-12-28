@@ -3,10 +3,10 @@ import { createWidget, widget, prop } from '@zos/ui'
 import { push, launchApp, SYSTEM_APP_MUSIC } from '@zos/router'
 import { C, setup, text, rect, img, icon, params } from '../lib/ui'
 import { api, art, message, play, player } from '../lib/api'
-import { load, save, storeError } from '../lib/store'
+import { load, save, recall, note, storeError } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
-const VERSION = '0.3.3'
+const VERSION = '0.3.4'
 const BAR_X = 88
 const BAR_W = 214
 const clock = (ms) => {
@@ -109,14 +109,15 @@ Page(
     oops(where, e) {
       console.log(where + ' ' + detail(e))
       if (this.w && this.w.artist) this.w.artist.setProperty(prop.MORE, { text: where + ': ' + detail(e), color: C.red })
+      else text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
       return null
     },
 
     // Senza accesso si apre da sola la pagina col QR, ma non subito dopo che la si e' chiusa
     connect(asked) {
-      const last = load('asked') || 0
+      const last = recall('asked') || 0
       if (!asked && Date.now() - last < 60000) return
-      save('asked', Date.now())
+      note('asked', Date.now())
       push({ url: 'page/login' })
     },
 

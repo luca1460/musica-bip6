@@ -1,5 +1,5 @@
 import { createWidget, widget, align, text_style, setStatusBarVisible } from '@zos/ui'
-import * as display from '@zos/display'
+import { setPageBrightTime, pauseDropWristScreenOff, setWakeUpRelaunch } from '@zos/display'
 
 export const C = { white: 0xffffff, grey: 0xa5abb6, card: 0x1c1f25, card2: 0x30343c, press: 0x50555f, green: 0x5fe36f, ink: 0x04240a, red: 0xff5c4a }
 
@@ -12,10 +12,9 @@ export const keepOn = (ms) => {
       console.log('schermo ' + e)
     }
   }
-  attempt(() => display.setPageBrightTime({ brightTime: ms }))
-  attempt(() => display.pauseDropWristScreenOff({ duration: ms }))
-  attempt(() => display.pausePalmScreenOff({ duration: ms }))
-  attempt(() => display.setWakeUpRelaunch({ relaunch: true }))
+  attempt(() => setPageBrightTime({ brightTime: ms }))
+  attempt(() => pauseDropWristScreenOff({ duration: ms }))
+  attempt(() => setWakeUpRelaunch({ relaunch: true }))
 }
 
 export const setup = () => {

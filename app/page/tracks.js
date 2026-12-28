@@ -3,7 +3,7 @@ import { deleteWidget } from '@zos/ui'
 import { back } from '@zos/router'
 import { C, setup, text, rect, img, button, title, params } from '../lib/ui'
 import { api, message, play } from '../lib/api'
-import { save } from '../lib/store'
+import { note } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
 const STEP = 20
@@ -71,7 +71,7 @@ Page(
         if (!s.alive) return
         if (r.ok) {
           // La pagina delle playlist, vedendo questo segno, torna a sua volta al brano in corso
-          save('started', Date.now())
+          note('started', Date.now())
           back()
         } else this.note(message(r), C.red)
       })

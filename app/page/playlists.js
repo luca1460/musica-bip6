@@ -3,7 +3,7 @@ import { deleteWidget } from '@zos/ui'
 import { push, back } from '@zos/router'
 import { C, setup, text, rect, img, button, title } from '../lib/ui'
 import { api, message } from '../lib/api'
-import { load, save } from '../lib/store'
+import { recall, note } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
 const STEP = 20
@@ -20,9 +20,9 @@ Page(
 
     // Musica appena avviata da un elenco: si torna al brano in corso
     leave() {
-      const t = load('started')
+      const t = recall('started')
       if (!t) return false
-      save('started', null)
+      note('started', 0)
       if (Date.now() - t > 5000) return false
       back()
       return true

@@ -2,7 +2,7 @@ import { createWidget, widget, align, prop, text_style, getAppWidgetSize, setApp
 import { launchApp } from '@zos/router'
 import { load, save } from '../lib/store'
 
-const APP_ID = 1097711
+const APP_ID = 1097802
 const HEIGHT = 200
 
 // Scheda B: comandi al centro, playlist in alto a destra. I tasti aprono l'app, che esegue subito il comando
