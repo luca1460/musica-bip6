@@ -5,6 +5,7 @@ import { LocalStorage } from '@zos/storage'
 import { C, setup, text, rect, img, icon, params } from '../lib/ui'
 import { api, art, message, play, player } from '../lib/api'
 
+const VERSION = '0.3.1'
 const BAR_X = 88
 const BAR_W = 214
 const clock = (ms) => {
@@ -91,6 +92,7 @@ Page(
         if (!s.alive || version !== s.version) return
         s.loaded = true
         s.error = r.ok ? null : r
+        if (r.error === 'login') this.connect(false)
         if (r.ok) {
           const before = s.p && s.p.u
           s.p = r.data && r.data.u ? r.data : null
@@ -99,6 +101,14 @@ Page(
         }
         this.draw()
       })
+    },
+
+    // Senza accesso si apre da sola la pagina col QR, ma non subito dopo che la si e' chiusa
+    connect(asked) {
+      const last = this.storage.getItem('asked') || 0
+      if (!asked && Date.now() - last < 60000) return
+      this.storage.setItem('asked', Date.now())
+      push({ url: 'page/login' })
     },
 
     changed() {
@@ -142,7 +152,7 @@ Page(
       const pos = this.position()
       const width = p && p.d ? Math.max(6, Math.round((BAR_W * pos) / p.d)) : 6
       this.w.bar.setProperty(prop.MORE, { x: BAR_X, y: 221, w: width, h: 6, radius: 3, color: p ? C.green : C.card2 })
-      this.w.now.setProperty(prop.TEXT, p ? clock(pos) : '')
+      this.w.now.setProperty(prop.TEXT, p ? clock(pos) : 'v' + VERSION)
     },
 
     draw() {
@@ -202,7 +212,7 @@ Page(
 
     toggle() {
       if (this.state.error && this.state.error.error === 'login') {
-        push({ url: 'page/login' })
+        this.connect(true)
         return
       }
       const p = this.state.p

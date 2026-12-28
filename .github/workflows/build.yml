@@ -31,6 +31,10 @@ jobs:
           cp "$ZPK" "$RUNNER_TEMP/out/musica.zpk"
           cd "$RUNNER_TEMP/out"
           npx --yes qrcode -o qr.png -w 600 "zpkd1://raw.githubusercontent.com/$GITHUB_REPOSITORY/build/musica.zpk"
+          # Copia col numero di versione: indirizzo sempre nuovo, quindi nessuna copia vecchia in cache
+          V="$(node -p "require('$GITHUB_WORKSPACE/app/app.json').app.version.name")"
+          cp musica.zpk "musica-$V.zpk"
+          npx --yes qrcode -o qr-versione.png -w 600 "zpkd1://raw.githubusercontent.com/$GITHUB_REPOSITORY/build/musica-$V.zpk"
           printf '# App Musica per Bip 6\n\nScansiona dalla modalita sviluppatore di Zepp.\n\n![QR](qr.png)\n' > README.md
       - name: Pubblica nel ramo build
         run: |
