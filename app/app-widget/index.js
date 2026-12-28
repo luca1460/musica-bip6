@@ -1,15 +1,13 @@
 import { createWidget, widget, align, prop, text_style, getAppWidgetSize, setAppWidgetSize } from '@zos/ui'
 import { launchApp } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
+import { load, save } from '../lib/store'
 
-const APP_ID = 1097644
+const APP_ID = 1097711
 const HEIGHT = 200
 
 // Scheda B: comandi al centro, playlist in alto a destra. I tasti aprono l'app, che esegue subito il comando
 AppWidget({
-  onInit() {
-    this.storage = new LocalStorage()
-  },
+  onInit() {},
 
   build() {
     const size = getAppWidgetSize()
@@ -17,7 +15,7 @@ AppWidget({
     const w = size.w
     setAppWidgetSize({ h: HEIGHT })
     const open = (c) => {
-      if (c) this.storage.setItem('cmd', { c, t: Date.now() })
+      if (c) save('cmd', { c, t: Date.now() })
       launchApp({ appId: APP_ID, url: 'page/index' })
     }
     const label = (y, h, text_size, color) => {
@@ -51,7 +49,7 @@ AppWidget({
   },
 
   refresh() {
-    const last = this.storage.getItem('last')
+    const last = load('last')
     this.name.setProperty(prop.TEXT, (last && last.n) || 'Musica')
     this.artist.setProperty(prop.TEXT, (last && last.a) || 'Tocca per aprire')
   },

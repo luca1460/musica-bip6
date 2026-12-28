@@ -1,28 +1,28 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { deleteWidget } from '@zos/ui'
 import { push, back } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
 import { C, setup, text, rect, img, button, title } from '../lib/ui'
 import { api, message } from '../lib/api'
+import { load, save } from '../lib/store'
+import { safe, detail } from '../lib/safe'
 
 const STEP = 20
 const TINTS = [0x145054, 0x5c224e, 0x463c1e, 0x24346e, 0x3c4a2a, 0x5a2e22]
 const PICK = { l: { each: 'items', of: { i: 'id', u: 'uri', n: 'name', c: 'items.total', o: 'tracks.total' } }, m: 'next' }
 
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit() {
-      this.state = { alive: true, y: 72, offset: 0 }
+      Object.assign(this.state, { alive: true, y: 72, offset: 0 })
     },
 
     // Musica appena avviata da un elenco: si torna al brano in corso
     leave() {
-      const storage = new LocalStorage()
-      const t = storage.getItem('started')
+      const t = load('started')
       if (!t) return false
-      storage.removeItem('started')
+      save('started', null)
       if (Date.now() - t > 5000) return false
       back()
       return true
@@ -30,6 +30,14 @@ Page(
 
     onResume() {
       this.leave()
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      try {
+        text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
+      } catch (x) {}
+      return null
     },
 
     build() {
@@ -87,5 +95,5 @@ Page(
         rect(194, s.y + 90, 2, 2, 0, 0x000000)
       })
     }
-  })
+  }))
 )

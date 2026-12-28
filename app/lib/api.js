@@ -4,10 +4,10 @@ const send = (page, method, params, timeout) => page.request({ method, params },
 // cosi' un comando come "avanti" non viene eseguito due volte)
 export const api = (page, m, p, extra) => {
   const params = Object.assign({ m, p }, extra || {})
-  const lost = () => ({ ok: false, status: 0, error: 'phone' })
+  const lost = (e) => ({ ok: false, status: 0, error: 'phone', detail: String((e && (e.message || e.code)) || e || 'vuoto') })
   const once = () => {
     try {
-      return send(page, 'api', params, 12000)
+      return send(page, 'api', params, 10000)
     } catch (e) {
       return Promise.reject(e)
     }
@@ -28,7 +28,7 @@ export const art = (page, url, key) => {
 }
 
 export const message = (r) => {
-  if (r.error === 'phone') return "Apri Zepp sull'iPhone"
+  if (r.error === 'phone') return 'Il telefono non risponde'
   if (r.error === 'login') return 'Tocca play per collegare Spotify'
   if (r.status === 404 || r.error === 'NO_ACTIVE_DEVICE') return "Apri Spotify sull'iPhone"
   if (r.status === 403) return 'Non permesso da Spotify'

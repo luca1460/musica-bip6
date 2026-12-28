@@ -2,18 +2,27 @@ import { BasePage } from '@zeppos/zml/base-page'
 import { prop } from '@zos/ui'
 import { C, setup, text, rect, icon, params } from '../lib/ui'
 import { api, message } from '../lib/api'
+import { safe, detail } from '../lib/safe'
 
 const TOP = 112
 const H = 226
 
 // Volume di casse e computer, con barra verticale come nel controller dell'orologio
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit(p) {
       const d = params(p)
-      this.state = { alive: true, v: Number(d.v) || 0, n: d.n || '', sending: false, sent: Number(d.v) || 0 }
+      Object.assign(this.state, { alive: true, v: Number(d.v) || 0, n: d.n || '', sending: false, sent: Number(d.v) || 0 })
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      try {
+        text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
+      } catch (x) {}
+      return null
     },
 
     build() {
@@ -57,5 +66,5 @@ Page(
         else this.name.setProperty(prop.MORE, { text: message(r), color: C.red })
       })
     }
-  })
+  }))
 )

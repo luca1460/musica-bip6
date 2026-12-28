@@ -1,20 +1,29 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { deleteWidget } from '@zos/ui'
 import { back } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
 import { C, setup, text, rect, img, button, title, params } from '../lib/ui'
 import { api, message, play } from '../lib/api'
+import { save } from '../lib/store'
+import { safe, detail } from '../lib/safe'
 
 const STEP = 20
 const track = (root) => ({ u: root + '.uri', n: root + '.name', a: { each: root + '.artists', of: 'name' } })
 const PICK = { l: { each: 'items', of: { x: track('item'), y: track('track') } }, m: 'next' }
 
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit(p) {
-      this.state = { alive: true, y: 134, offset: 0, list: params(p), uris: [], busy: false }
+      Object.assign(this.state, { alive: true, y: 134, offset: 0, list: params(p), uris: [], busy: false })
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      try {
+        text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
+      } catch (x) {}
+      return null
     },
 
     build() {
@@ -62,7 +71,7 @@ Page(
         if (!s.alive) return
         if (r.ok) {
           // La pagina delle playlist, vedendo questo segno, torna a sua volta al brano in corso
-          new LocalStorage().setItem('started', Date.now())
+          save('started', Date.now())
           back()
         } else this.note(message(r), C.red)
       })
@@ -109,5 +118,5 @@ Page(
         rect(194, s.y + 90, 2, 2, 0, 0x000000)
       })
     }
-  })
+  }))
 )

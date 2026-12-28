@@ -3,16 +3,25 @@ import { deleteWidget } from '@zos/ui'
 import { back } from '@zos/router'
 import { C, setup, text, img, button, title } from '../lib/ui'
 import { api, devices, message } from '../lib/api'
+import { safe, detail } from '../lib/safe'
 
 const KIND = { Smartphone: 'phone', Tablet: 'phone', Computer: 'computer' }
 
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit() {
-      this.state = { alive: true, busy: false }
+      Object.assign(this.state, { alive: true, busy: false })
       this.items = []
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      try {
+        text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
+      } catch (x) {}
+      return null
     },
 
     build() {
@@ -73,5 +82,5 @@ Page(
         }
       })
     }
-  })
+  }))
 )

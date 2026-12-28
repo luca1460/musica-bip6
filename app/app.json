@@ -1,12 +1,12 @@
 {
   "configVersion": "v3",
   "app": {
-    "appId": 1097644,
+    "appId": 1097711,
     "appName": "Musica",
     "appType": "app",
     "version": {
-      "code": 4,
-      "name": "0.3.1"
+      "code": 5,
+      "name": "0.3.2"
     },
     "icon": "icon.png",
     "vender": "personal",

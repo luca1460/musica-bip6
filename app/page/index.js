@@ -1,11 +1,12 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, widget, prop } from '@zos/ui'
 import { push, launchApp, SYSTEM_APP_MUSIC } from '@zos/router'
-import { LocalStorage } from '@zos/storage'
 import { C, setup, text, rect, img, icon, params } from '../lib/ui'
 import { api, art, message, play, player } from '../lib/api'
+import { load, save, storeError } from '../lib/store'
+import { safe, detail } from '../lib/safe'
 
-const VERSION = '0.3.1'
+const VERSION = '0.3.2'
 const BAR_X = 88
 const BAR_W = 214
 const clock = (ms) => {
@@ -14,12 +15,12 @@ const clock = (ms) => {
 }
 
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit() {
-      this.state = { p: null, error: null, liked: false, since: 0, artKey: '', busy: false, alive: true, ticks: 0 }
-      this.storage = new LocalStorage()
+      // state contiene anche dati della libreria di comunicazione: si aggiunge, non si sostituisce
+      Object.assign(this.state, { p: null, error: null, liked: false, since: 0, artKey: '', busy: false, alive: true, ticks: 0, note: '', loading: false, loaded: false, version: 0 })
     },
 
     build() {
@@ -45,17 +46,18 @@ Page(
       icon(121, 362, 70, 50, 'list', () => push({ url: 'page/playlists' }))
       icon(199, 362, 70, 50, 'devices', () => push({ url: 'page/devices' }))
       icon(277, 362, 70, 50, 'volume', () => this.volume())
+      w.why = text(60, 414, 270, 22, 14, C.grey, '', true)
       this.draw()
 
-      const cmd = this.storage.getItem('cmd')
-      if (cmd) this.storage.removeItem('cmd')
+      this.timer = setInterval(() => this.tick(), 1000)
+      const cmd = load('cmd')
+      if (cmd) save('cmd', null)
       const fresh = cmd && Date.now() - cmd.t < 15000 ? cmd.c : ''
       if (fresh === 'list') push({ url: 'page/playlists' })
       this.load().then(() => {
         if (fresh === 'toggle') this.toggle()
         else if (fresh === 'next' || fresh === 'previous') this.skip(fresh)
       })
-      this.timer = setInterval(() => this.tick(), 1000)
     },
 
     onResume() {
@@ -77,6 +79,7 @@ Page(
       const s = this.state
       s.ticks += 1
       this.progress()
+      if (!s.loaded && s.loading) this.w.artist.setProperty(prop.TEXT, 'Contatto il telefono... ' + s.ticks)
       const ended = s.p && s.p.on && s.p.d && this.position() >= s.p.d
       if (!s.busy && (ended || s.ticks % (s.p && s.p.on ? 6 : 15) === 0)) this.load()
     },
@@ -92,7 +95,6 @@ Page(
         if (!s.alive || version !== s.version) return
         s.loaded = true
         s.error = r.ok ? null : r
-        if (r.error === 'login') this.connect(false)
         if (r.ok) {
           const before = s.p && s.p.u
           s.p = r.data && r.data.u ? r.data : null
@@ -100,20 +102,27 @@ Page(
           if (s.p && s.p.u !== before) this.changed()
         }
         this.draw()
+        if (r.error === 'login') this.connect(false)
       })
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      if (this.w && this.w.artist) this.w.artist.setProperty(prop.MORE, { text: where + ': ' + detail(e), color: C.red })
+      return null
     },
 
     // Senza accesso si apre da sola la pagina col QR, ma non subito dopo che la si e' chiusa
     connect(asked) {
-      const last = this.storage.getItem('asked') || 0
+      const last = load('asked') || 0
       if (!asked && Date.now() - last < 60000) return
-      this.storage.setItem('asked', Date.now())
+      save('asked', Date.now())
       push({ url: 'page/login' })
     },
 
     changed() {
       const p = this.state.p
-      this.storage.setItem('last', { n: p.n, a: (p.a || []).join(', ') })
+      save('last', { n: p.n, a: (p.a || []).join(', ') })
       this.state.liked = false
       api(this, 'GET', '/me/library/contains?uris=' + encodeURIComponent(p.u), { pick: { l: '0' } }).then((r) => {
         if (!this.state.alive || !this.state.p || this.state.p.u !== p.u || !r.ok) return
@@ -153,6 +162,7 @@ Page(
       const width = p && p.d ? Math.max(6, Math.round((BAR_W * pos) / p.d)) : 6
       this.w.bar.setProperty(prop.MORE, { x: BAR_X, y: 221, w: width, h: 6, radius: 3, color: p ? C.green : C.card2 })
       this.w.now.setProperty(prop.TEXT, p ? clock(pos) : 'v' + VERSION)
+      if (!p) this.w.end.setProperty(prop.TEXT, '')
     },
 
     draw() {
@@ -170,6 +180,8 @@ Page(
         color: s.error ? C.red : C.grey
       })
       w.end.setProperty(prop.TEXT, p ? clock(p.d || 0) : '')
+      const why = (s.error && s.error.detail) || storeError
+      this.w.why.setProperty(prop.TEXT, !p && why ? String(why).slice(0, 60) : '')
       this.progress()
     },
 
@@ -252,5 +264,5 @@ Page(
       if (p && p.ds) push({ url: 'page/volume', params: { v: p.dv === undefined ? 50 : p.dv, n: p.dn || '' } })
       else launchApp({ appId: SYSTEM_APP_MUSIC, native: true })
     }
-  })
+  }))
 )

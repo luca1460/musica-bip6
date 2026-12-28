@@ -3,14 +3,23 @@ import { createWidget, deleteWidget, widget, prop } from '@zos/ui'
 import { back } from '@zos/router'
 import { setPageBrightTime } from '@zos/display'
 import { C, setup, text, button, title } from '../lib/ui'
+import { safe, detail } from '../lib/safe'
 
 // Accesso: l'iPhone inquadra il QR, si accede in Safari e l'orologio riceve la conferma
 Page(
-  BasePage({
+  BasePage(safe({
     state: {},
 
     onInit() {
-      this.state = { alive: true, busy: false, ready: false, lost: 0 }
+      Object.assign(this.state, { alive: true, busy: false, ready: false, lost: 0 })
+    },
+
+    oops(where, e) {
+      console.log(where + ' ' + detail(e))
+      try {
+        text(30, 200, 330, 60, 18, C.red, where + ': ' + detail(e), true)
+      } catch (x) {}
+      return null
     },
 
     build() {
@@ -49,7 +58,7 @@ Page(
       this.ask('login', { seed: String(Math.random()) + Date.now() + Math.random() }).then((r) => {
         if (!s.alive) return
         if (!r || !r.url) {
-          this.say("Apri Zepp sull'iPhone", '', C.red)
+          this.say('Il telefono non risponde', "Apri Zepp sull'iPhone", C.red)
           this.retry()
           return
         }
@@ -90,5 +99,5 @@ Page(
         else if (r) this.say('Inquadra con iPhone', 'poi accedi in Safari')
       })
     }
-  })
+  }))
 )
