@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="it"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><meta name="referrer" content="no-referrer">
+<title>Musica Bip 6 - Accesso</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}
+body{margin:0;min-height:100vh;background:#0e1013;color:#fff;font:17px/1.5 -apple-system,system-ui,sans-serif;display:flex;justify-content:center;padding:40px 20px}
+main{width:100%;max-width:440px}h1{font-size:28px;margin:0 0 8px}p{color:#b4bac4;margin:0 0 20px}ol{color:#dfe3e9;padding-left:22px}li{margin:8px 0}
+button{width:100%;min-height:54px;border:0;border-radius:27px;background:#5fe36f;color:#04240a;font:700 18px inherit;font-family:inherit;margin:8px 0}
+textarea{width:100%;height:110px;border-radius:14px;border:1px solid #333a44;background:#1c1f25;color:#fff;padding:12px;font:13px ui-monospace,monospace;word-break:break-all}
+.w{color:#ffc832;font-size:15px}[hidden]{display:none}
+</style></head><body><main>
+<h1>Musica Bip 6</h1>
+<section id="start"><p>Collega il tuo account Spotify all'app dell'orologio. La password la inserisci solo sulla pagina di Spotify.</p><button id="go">Accedi a Spotify</button></section>
+<section id="wait" hidden><p>Un attimo...</p></section>
+<section id="done" hidden><p>Accesso riuscito. Copia il codice e incollalo nell'app Zepp.</p><button id="copy">Copia il codice</button><textarea id="code" readonly aria-label="Codice di accesso"></textarea>
+<ol><li>In Zepp apri le impostazioni dell'app Musica</li><li>Tocca "Codice di accesso" e incolla</li></ol><p class="w">Il codice vale come una password: non mandarlo a nessuno.</p></section>
+<section id="err" hidden><p class="w" id="msg"></p><button id="again">Riprova</button></section>
+</main><script>
+const ID='2b27065feccc47549634f5ffaf8a2764',HOME='https://luca1460.github.io/musica-bip6/';
+const SCOPE='user-read-playback-state user-modify-playback-state user-read-currently-playing playlist-read-private playlist-read-collaborative user-library-read user-library-modify';
+const $=i=>document.getElementById(i),show=i=>['start','wait','done','err'].forEach(x=>$(x).hidden=x!==i);
+const fail=m=>{$('msg').textContent=m;show('err')};
+const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+const rnd=()=>b64(crypto.getRandomValues(new Uint8Array(48)));
+async function login(){const v=rnd(),s=rnd();localStorage.setItem('pk',JSON.stringify({v,s}));
+ const c=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
+ location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:ID,response_type:'code',redirect_uri:HOME,scope:SCOPE,state:s,code_challenge_method:'S256',code_challenge:c})}
+async function back(q){show('wait');history.replaceState(null,'',location.pathname);
+ let pk=null;try{pk=JSON.parse(localStorage.getItem('pk'))}catch(e){}localStorage.removeItem('pk');
+ if(q.get('error'))return fail('Accesso annullato: '+q.get('error'));
+ if(!pk||pk.s!==q.get('state'))return fail('La pagina è stata aperta in un altro browser. Riprova da qui.');
+ try{const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',body:new URLSearchParams({client_id:ID,grant_type:'authorization_code',code:q.get('code'),redirect_uri:HOME,code_verifier:pk.v})});
+  const j=await r.json();if(!j.refresh_token)return fail('Spotify ha risposto: '+(j.error_description||j.error||r.status));
+  $('code').value=j.refresh_token;show('done')}catch(e){fail('Connessione non riuscita. Riprova.')}}
+$('go').onclick=$('again').onclick=login;
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').value)}catch(e){$('code').select();document.execCommand('copy')}$('copy').textContent='Copiato'};
+const q=new URLSearchParams(location.search);if(q.get('code')||q.get('error'))back(q);
+</script></body></html>

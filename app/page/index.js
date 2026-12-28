@@ -1,96 +1,242 @@
 import { BasePage } from '@zeppos/zml/base-page'
-import { createWidget, widget, align, prop, text_style, setStatusBarVisible } from '@zos/ui'
+import { createWidget, widget, prop } from '@zos/ui'
+import { push, launchApp, SYSTEM_APP_MUSIC } from '@zos/router'
+import { LocalStorage } from '@zos/storage'
+import { C, setup, text, rect, img, icon, params } from '../lib/ui'
+import { api, art, message, play, player } from '../lib/api'
 
-const WHITE = 0xffffff
-const GREY = 0xa5abb6
-const CARD = 0x1c1f25
-const GREEN = 0x5fe36f
-const RED = 0xff5c4a
-
-const TESTS = [
-  { name: 'Telefono', run: (page) => page.request({ method: 'ping' }, { timeout: 15000 }), good: (r) => r.ok },
-  {
-    name: 'Internet',
-    run: (page) =>
-      page.request(
-        { method: 'http', params: { url: 'https://raw.githubusercontent.com/luca1460/musica-bip6/main/README.md' } },
-        { timeout: 20000 }
-      ),
-    good: (r) => r.ok && r.status === 200
-  },
-  {
-    // Senza accesso Spotify risponde 401: basta per sapere che e' raggiungibile
-    name: 'Spotify',
-    run: (page) =>
-      page.request({ method: 'http', params: { url: 'https://api.spotify.com/v1/me' } }, { timeout: 20000 }),
-    good: (r) => r.ok && r.status > 0 && r.status < 500
-  }
-]
+const BAR_X = 88
+const BAR_W = 214
+const clock = (ms) => {
+  const s = Math.max(0, Math.floor(ms / 1000))
+  return Math.floor(s / 60) + ':' + ('0' + (s % 60)).slice(-2)
+}
 
 Page(
   BasePage({
-    state: { busy: false, rows: [] },
+    state: {},
 
-    onInit() {},
+    onInit() {
+      this.state = { p: null, error: null, liked: false, since: 0, artKey: '', busy: false, alive: true, ticks: 0 }
+      this.storage = new LocalStorage()
+    },
 
     build() {
-      setStatusBarVisible(false)
-      const text = (x, y, w, h, size, color, align_h, value) =>
-        createWidget(widget.TEXT, {
-          x, y, w, h, color, align_h,
-          text_size: size, align_v: align.CENTER_V, text_style: text_style.ELLIPSIS, text: value
-        })
+      setup()
+      const w = (this.w = {})
+      img(137, 22, 'ico/cover.png')
+      w.art = createWidget(widget.IMG, { x: 137, y: 22, w: 116, h: 116, auto_scale: true, src: 'ico/cover.png' })
+      w.title = text(30, 142, 330, 38, 28, C.white, 'Musica', true)
+      w.artist = text(40, 178, 310, 30, 21, C.grey, 'Un attimo...', true)
+      rect(BAR_X, 221, BAR_W, 6, 3, C.card2)
+      w.bar = rect(BAR_X, 221, 6, 6, 3, C.green)
+      w.now = text(BAR_X, 230, 80, 22, 16, C.grey, '')
+      w.end = text(BAR_X + BAR_W - 40, 230, 60, 22, 16, C.grey, '')
 
-      text(60, 24, 270, 44, 28, WHITE, align.CENTER_H, 'Prova connessione')
-      this.state.rows = TESTS.map((t, i) => {
-        const y = 80 + i * 80
-        createWidget(widget.FILL_RECT, { x: 14, y, w: 362, h: 72, radius: 20, color: CARD })
-        text(34, y, 140, 72, 26, WHITE, align.LEFT, t.name)
-        return text(170, y, 188, 72, 22, GREY, align.RIGHT, 'da provare')
+      // Ogni stato e' un pulsante a parte, mostrato o nascosto secondo il caso
+      const both = (x, y, bw, bh, names, tap) => names.map((n) => icon(x, y, bw, bh, n, tap))
+      w.shuffle = both(24, 200, 56, 52, ['shuffle_off', 'shuffle_on'], () => this.shuffle())
+      w.repeat = both(310, 200, 56, 52, ['repeat_off', 'repeat_all', 'repeat_one'], () => this.repeat())
+      icon(59, 269, 66, 66, 'prev', () => this.skip('previous'))
+      w.play = both(154, 261, 82, 82, ['play', 'pause'], () => this.toggle())
+      icon(265, 269, 66, 66, 'next', () => this.skip('next'))
+      w.like = both(43, 362, 70, 50, ['like_off', 'like_on'], () => this.like())
+      icon(121, 362, 70, 50, 'list', () => push({ url: 'page/playlists' }))
+      icon(199, 362, 70, 50, 'devices', () => push({ url: 'page/devices' }))
+      icon(277, 362, 70, 50, 'volume', () => this.volume())
+      this.draw()
+
+      const cmd = this.storage.getItem('cmd')
+      if (cmd) this.storage.removeItem('cmd')
+      const fresh = cmd && Date.now() - cmd.t < 15000 ? cmd.c : ''
+      if (fresh === 'list') push({ url: 'page/playlists' })
+      this.load().then(() => {
+        if (fresh === 'toggle') this.toggle()
+        else if (fresh === 'next' || fresh === 'previous') this.skip(fresh)
       })
-      createWidget(widget.BUTTON, {
-        x: 85, y: 336, w: 220, h: 64, radius: 32,
-        normal_color: GREEN, press_color: 0x3fae4d, color: 0x04240a,
-        text_size: 28, text: 'Avvia',
-        click_func: () => this.start()
+      this.timer = setInterval(() => this.tick(), 1000)
+    },
+
+    onResume() {
+      if (this.w && this.state.p) this.load()
+    },
+
+    onDestroy() {
+      this.state.alive = false
+      if (this.timer) clearInterval(this.timer)
+    },
+
+    position() {
+      const s = this.state
+      if (!s.p) return 0
+      return Math.min(s.p.d || 0, (s.p.pos || 0) + (s.p.on ? Date.now() - s.since : 0))
+    },
+
+    tick() {
+      const s = this.state
+      s.ticks += 1
+      this.progress()
+      const ended = s.p && s.p.on && s.p.d && this.position() >= s.p.d
+      if (!s.busy && (ended || s.ticks % (s.p && s.p.on ? 6 : 15) === 0)) this.load()
+    },
+
+    // Se nel frattempo e' partito un comando, la lettura vecchia viene ignorata
+    load() {
+      const s = this.state
+      if (s.loading) return Promise.resolve()
+      s.loading = true
+      const version = s.version
+      return player(this).then((r) => {
+        s.loading = false
+        if (!s.alive || version !== s.version) return
+        s.loaded = true
+        s.error = r.ok ? null : r
+        if (r.ok) {
+          const before = s.p && s.p.u
+          s.p = r.data && r.data.u ? r.data : null
+          s.since = Date.now()
+          if (s.p && s.p.u !== before) this.changed()
+        }
+        this.draw()
       })
     },
 
-    start() {
-      if (this.state.busy) return
-      this.state.busy = true
-      const show = (i, value, color) => this.state.rows[i].setProperty(prop.MORE, { text: value, color })
-      TESTS.forEach((t, i) => show(i, 'in attesa', GREY))
-
-      const next = (i) => {
-        if (i >= TESTS.length) {
-          this.state.busy = false
-          return
-        }
-        const begin = Date.now()
-        const done = (value, color) => {
-          show(i, value, color)
-          next(i + 1)
-        }
-        show(i, 'provo...', WHITE)
-        let request
-        try {
-          request = TESTS[i].run(this)
-        } catch (e) {
-          done('ERR ' + e, RED)
-          return
-        }
-        request.then(
-          (r) => {
-            if (TESTS[i].good(r)) done('OK ' + ((Date.now() - begin) / 1000).toFixed(1) + ' s', GREEN)
-            else done('ERR ' + (r.status || r.error), RED)
-          },
-          (e) => done('ERR ' + ((e && (e.message || e.code)) || e), RED)
-        )
+    changed() {
+      const p = this.state.p
+      this.storage.setItem('last', { n: p.n, a: (p.a || []).join(', ') })
+      this.state.liked = false
+      api(this, 'GET', '/me/library/contains?uris=' + encodeURIComponent(p.u), { pick: { l: '0' } }).then((r) => {
+        if (!this.state.alive || !this.state.p || this.state.p.u !== p.u || !r.ok) return
+        this.state.liked = !!(r.data && r.data.l)
+        this.draw()
+      })
+      const covers = (p.g || []).filter((g) => g.u).sort((a, b) => (a.w || 0) - (b.w || 0))
+      if (!covers.length) return
+      this.state.artKey = p.u
+      const mid = covers.filter((g) => (g.w || 0) >= 200)[0]
+      art(this, covers[0].u, p.u + '|1')
+      if (mid && mid !== covers[0]) {
+        setTimeout(() => {
+          if (this.state.alive && this.state.artKey === p.u) art(this, mid.u, p.u + '|2')
+        }, 2500)
       }
-      next(0)
     },
 
-    onDestroy() {}
+    onReceivedFile(file) {
+      const key = String(params(file.params).key || '').split('|')
+      const show = () => {
+        const s = this.state
+        if (!s.alive || key[0] !== s.artKey || (s.artShown === key[0] && s.artLevel > Number(key[1]))) return
+        s.artShown = key[0]
+        s.artLevel = Number(key[1])
+        this.w.art.setProperty(prop.MORE, { x: 137, y: 22, w: 116, h: 116, auto_scale: true, src: file.filePath })
+      }
+      if (file.readyState === 'transferred') return show()
+      file.on('change', (e) => {
+        if (e.data.readyState === 'transferred') show()
+      })
+    },
+
+    progress() {
+      const p = this.state.p
+      const pos = this.position()
+      const width = p && p.d ? Math.max(6, Math.round((BAR_W * pos) / p.d)) : 6
+      this.w.bar.setProperty(prop.MORE, { x: BAR_X, y: 221, w: width, h: 6, radius: 3, color: p ? C.green : C.card2 })
+      this.w.now.setProperty(prop.TEXT, p ? clock(pos) : '')
+    },
+
+    draw() {
+      const s = this.state
+      const w = this.w
+      const p = s.p
+      const only = (list, i) => list.forEach((b, k) => b.setProperty(prop.VISIBLE, k === i))
+      only(w.shuffle, p && p.sh ? 1 : 0)
+      only(w.repeat, p && p.rp === 'context' ? 1 : p && p.rp === 'track' ? 2 : 0)
+      only(w.play, p && p.on ? 1 : 0)
+      only(w.like, p && s.liked ? 1 : 0)
+      w.title.setProperty(prop.TEXT, p ? p.n : s.loaded || s.error ? 'Niente in riproduzione' : 'Musica')
+      w.artist.setProperty(prop.MORE, {
+        text: s.error ? message(s.error) : p ? (p.a || []).join(', ') : s.loaded ? 'Scegli una playlist' : 'Un attimo...',
+        color: s.error ? C.red : C.grey
+      })
+      w.end.setProperty(prop.TEXT, p ? clock(p.d || 0) : '')
+      this.progress()
+    },
+
+    // Mostra subito il cambiamento, poi verifica con Spotify
+    command(change, request) {
+      const s = this.state
+      if (s.busy) return
+      s.busy = true
+      s.version = (s.version || 0) + 1
+      if (change) change()
+      this.draw()
+      request().then((r) => {
+        s.busy = false
+        s.version += 1
+        if (!s.alive) return
+        if (!r.ok) {
+          s.error = r
+          this.draw()
+        }
+        setTimeout(() => {
+          if (!s.alive || s.busy) return
+          if (r.ok) this.load()
+          else if (r.error !== 'phone') {
+            this.load().then(() => {
+              if (!s.alive || s.error) return
+              s.error = r
+              this.draw()
+            })
+          }
+        }, 700)
+      })
+    },
+
+    freeze(on) {
+      const s = this.state
+      s.p.pos = this.position()
+      s.since = Date.now()
+      s.p.on = on
+    },
+
+    toggle() {
+      const p = this.state.p
+      if (p && p.on) this.command(() => this.freeze(false), () => api(this, 'PUT', '/me/player/pause'))
+      else this.command(p ? () => this.freeze(true) : null, () => play(this))
+    },
+
+    skip(way) {
+      this.command(null, () => api(this, 'POST', '/me/player/' + way))
+    },
+
+    shuffle() {
+      const p = this.state.p
+      if (!p) return
+      const on = !p.sh
+      this.command(() => (p.sh = on), () => api(this, 'PUT', '/me/player/shuffle?state=' + on))
+    },
+
+    repeat() {
+      const p = this.state.p
+      if (!p) return
+      const mode = { off: 'context', context: 'track', track: 'off' }[p.rp || 'off']
+      this.command(() => (p.rp = mode), () => api(this, 'PUT', '/me/player/repeat?state=' + mode))
+    },
+
+    like() {
+      const s = this.state
+      if (!s.p) return
+      const on = !s.liked
+      const uri = encodeURIComponent(s.p.u)
+      this.command(() => (s.liked = on), () => api(this, on ? 'PUT' : 'DELETE', '/me/library?uris=' + uri))
+    },
+
+    // Cassa e computer: volume nostro. iPhone: Spotify non lo permette, si apre il controller dell'orologio
+    volume() {
+      const p = this.state.p
+      if (p && p.ds) push({ url: 'page/volume', params: { v: p.dv === undefined ? 50 : p.dv, n: p.dn || '' } })
+      else launchApp({ appId: SYSTEM_APP_MUSIC, native: true })
+    }
   })
 )

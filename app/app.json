@@ -1,38 +1,82 @@
 {
   "configVersion": "v3",
   "app": {
-    "appId": 1097421,
+    "appId": 1097533,
     "appName": "Musica",
     "appType": "app",
-    "version": { "code": 1, "name": "0.1.0" },
+    "version": {
+      "code": 2,
+      "name": "0.2.0"
+    },
     "icon": "icon.png",
     "vender": "personal",
-    "description": "Prova di connessione per l'app Musica"
+    "description": "Telecomando Spotify per Amazfit Bip 6"
   },
-  "permissions": [],
+  "permissions": [
+    "device:os.local_storage"
+  ],
   "runtime": {
-    "apiVersion": { "compatible": "4.0", "target": "4.0", "minVersion": "4.0" }
+    "apiVersion": {
+      "compatible": "4.0",
+      "target": "4.0",
+      "minVersion": "4.0"
+    }
   },
   "targets": {
     "bip-6": {
       "module": {
-        "page": { "pages": ["page/index"] },
-        "app-side": { "path": "app-side/index" },
-        "setting": { "path": "setting/index" },
+        "page": {
+          "pages": [
+            "page/index",
+            "page/playlists",
+            "page/tracks",
+            "page/devices",
+            "page/volume"
+          ]
+        },
+        "app-side": {
+          "path": "app-side/index"
+        },
+        "setting": {
+          "path": "setting/index"
+        },
         "app-widget": {
           "widgets": [
-            { "path": "app-widget/index", "icon": "icon.png", "name": "Musica", "runtime": { "type": "js" } }
+            {
+              "path": "app-widget/index",
+              "icon": "icon.png",
+              "name": "Musica",
+              "runtime": {
+                "type": "js"
+              }
+            }
           ]
         }
       },
       "platforms": [
-        { "name": "Amazfit Bip 6", "deviceSource": 9765120 },
-        { "name": "Amazfit Bip 6 W", "deviceSource": 9765121 },
-        { "name": "Amazfit Bip 6 W64", "deviceSource": 10158337 }
+        {
+          "name": "Amazfit Bip 6",
+          "deviceSource": 9765120
+        },
+        {
+          "name": "Amazfit Bip 6 W",
+          "deviceSource": 9765121
+        },
+        {
+          "name": "Amazfit Bip 6 W64",
+          "deviceSource": 10158337
+        }
       ],
       "designWidth": 390
     }
   },
-  "i18n": { "en-US": { "appName": "Musica" }, "it-IT": { "appName": "Musica" } },
+  "i18n": {
+    "en-US": {
+      "appName": "Musica"
+    },
+    "it-IT": {
+      "appName": "Musica"
+    }
+  },
   "defaultLanguage": "en-US"
 }
