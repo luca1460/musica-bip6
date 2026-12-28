@@ -58,7 +58,7 @@ Page(
     },
 
     onResume() {
-      if (this.w && this.state.p) this.load()
+      if (this.w) this.load()
     },
 
     onDestroy() {
@@ -201,6 +201,10 @@ Page(
     },
 
     toggle() {
+      if (this.state.error && this.state.error.error === 'login') {
+        push({ url: 'page/login' })
+        return
+      }
       const p = this.state.p
       if (p && p.on) this.command(() => this.freeze(false), () => api(this, 'PUT', '/me/player/pause'))
       else this.command(p ? () => this.freeze(true) : null, () => play(this))

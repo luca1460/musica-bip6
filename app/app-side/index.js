@@ -1,9 +1,12 @@
 import { BaseSideService } from '@zeppos/zml/base-side'
+import { sha256, base64url } from '../lib/sha256'
 
 // Gira nell'app Zepp sul telefono. E' generica di proposito: su iPhone Zepp conserva questa
 // parte per ogni appId, quindi se cambia serve un appId nuovo (e un nuovo accesso).
 const CLIENT_ID = '2b27065feccc47549634f5ffaf8a2764'
 const API = 'https://api.spotify.com/v1'
+const PAGE = 'https://luca1460.github.io/musica-bip6/'
+const RELAY = 'https://ntfy.sh/'
 
 const store = () => settings.settingsStorage
 const get = (key) => store().getItem(key) || ''
@@ -31,26 +34,78 @@ const pick = (obj, spec) => {
   return out
 }
 
+const tokenRequest = (body) =>
+  fetch({
+    url: 'https://accounts.spotify.com/api/token',
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: body + '&client_id=' + CLIENT_ID
+  })
+
+const keep = (j) => {
+  set('access', j.access_token)
+  set('expires', String(Date.now() + (j.expires_in || 3600) * 1000 - 60000))
+  if (j.refresh_token) set('refresh', j.refresh_token)
+  set('status', 'ok')
+  return j.access_token
+}
+
+// Accesso col QR. La chiave segreta (verifier) resta sul telefono: dal servizio di passaggio
+// transita solo un codice usa e getta, che senza quella chiave non serve a nulla.
+const login = (seed) => {
+  let mix = seed + Date.now()
+  for (let i = 0; i < 8; i++) mix += Math.random()
+  const verifier = base64url(sha256('v' + mix + get('verifier')))
+  const topic = 'w' + base64url(sha256('t' + Math.random() + mix)).replace(/[-_]/g, 'x').slice(0, 30)
+  set('verifier', verifier)
+  set('topic', topic)
+  return { ok: true, url: PAGE + '#' + topic + '.' + base64url(sha256(verifier)) }
+}
+
+// Il servizio risponde con un messaggio JSON per riga
+const lines = (body) => {
+  if (body && typeof body === 'object') return Array.isArray(body) ? body : [body]
+  return String(body || '').split('\n').map(parse).filter((x) => x)
+}
+
+const loginCheck = () => {
+  const topic = get('topic')
+  if (!topic) return Promise.resolve({ ok: true, done: !!get('refresh') })
+  return fetch({ url: RELAY + topic + '/json?poll=1', method: 'GET' }).then((r) => {
+    const found = lines(r.body).filter((m) => m.event === 'message' && m.message).pop()
+    if (!found) return { ok: true }
+    const note = String(found.message)
+    if (note.indexOf('code:') !== 0) {
+      set('topic', '')
+      return { ok: true, failed: 'Accesso annullato' }
+    }
+    const body = 'grant_type=authorization_code&code=' + encodeURIComponent(note.slice(5)) +
+      '&redirect_uri=' + encodeURIComponent(PAGE) + '&code_verifier=' + get('verifier')
+    return tokenRequest(body).then((t) => {
+      const j = parse(t.body) || {}
+      if (j.refresh_token) {
+        keep(j)
+        set('topic', '')
+        set('verifier', '')
+        return { ok: true, done: true }
+      }
+      if (t.status >= 500 || t.status === 429) return { ok: true }
+      set('topic', '')
+      return { ok: true, failed: String(j.error || t.status) }
+    })
+  })
+}
+
 let refreshing = null
+let checking = null
 const refresh = () => {
   if (refreshing) return refreshing
   const used = get('refresh')
   if (!used) return Promise.reject(new Error('login'))
-  refreshing = fetch({
-    url: 'https://accounts.spotify.com/api/token',
-    method: 'POST',
-    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-    body: 'grant_type=refresh_token&client_id=' + CLIENT_ID + '&refresh_token=' + encodeURIComponent(used)
-  })
+  refreshing = tokenRequest('grant_type=refresh_token&refresh_token=' + encodeURIComponent(used))
     .then((r) => {
       const j = parse(r.body) || {}
-      if (j.access_token) {
-        set('access', j.access_token)
-        set('expires', String(Date.now() + (j.expires_in || 3600) * 1000 - 60000))
-        if (j.refresh_token) set('refresh', j.refresh_token)
-        set('status', 'ok')
-        return j.access_token
-      }
+      if (j.access_token) return keep(j)
       if (j.error === 'invalid_grant') {
         // Codice scaduto (dopo 6 mesi) o revocato: serve un nuovo accesso
         if (get('refresh') === used) set('refresh', '')
@@ -116,6 +171,16 @@ AppSideService(
       const p = req.params || {}
       const fail = (e) => res(null, { ok: false, status: 0, error: String((e && e.message) || e) })
       if (req.method === 'ping') return res(null, { ok: true, login: !!get('refresh') })
+      if (req.method === 'login') return res(null, login(String(p.seed || '')))
+      if (req.method === 'login_check') {
+        // Un solo controllo alla volta: il codice di accesso vale una volta sola
+        if (!checking) {
+          checking = loginCheck()
+          const free = () => (checking = null)
+          checking.then(free, free)
+        }
+        return checking.then((r) => res(null, r), () => res(null, { ok: true }))
+      }
       if (req.method === 'api') return call(p, false).then((r) => res(null, r), fail)
       if (req.method === 'art') return this.art(p).then(() => res(null, { ok: true }), fail)
       return fail('metodo sconosciuto')

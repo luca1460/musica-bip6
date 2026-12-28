@@ -29,7 +29,7 @@ export const art = (page, url, key) => {
 
 export const message = (r) => {
   if (r.error === 'phone') return "Apri Zepp sull'iPhone"
-  if (r.error === 'login') return 'Accedi a Spotify da Zepp'
+  if (r.error === 'login') return 'Tocca play per collegare Spotify'
   if (r.status === 404 || r.error === 'NO_ACTIVE_DEVICE') return "Apri Spotify sull'iPhone"
   if (r.status === 403) return 'Non permesso da Spotify'
   if (r.status === 429) return 'Troppe richieste, aspetta'

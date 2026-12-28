@@ -1,12 +1,12 @@
 {
   "configVersion": "v3",
   "app": {
-    "appId": 1097533,
+    "appId": 1097644,
     "appName": "Musica",
     "appType": "app",
     "version": {
-      "code": 2,
-      "name": "0.2.0"
+      "code": 3,
+      "name": "0.3.0"
     },
     "icon": "icon.png",
     "vender": "personal",
@@ -31,7 +31,8 @@
             "page/playlists",
             "page/tracks",
             "page/devices",
-            "page/volume"
+            "page/volume",
+            "page/login"
           ]
         },
         "app-side": {
