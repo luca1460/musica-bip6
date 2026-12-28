@@ -1,8 +1,7 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, deleteWidget, widget, prop } from '@zos/ui'
 import { back } from '@zos/router'
-import { setPageBrightTime } from '@zos/display'
-import { C, setup, text, button, title } from '../lib/ui'
+import { C, setup, keepOn, text, button, title } from '../lib/ui'
 import { safe, detail } from '../lib/safe'
 
 // Accesso: l'iPhone inquadra il QR, si accede in Safari e l'orologio riceve la conferma
@@ -24,9 +23,7 @@ Page(
 
     build() {
       setup()
-      try {
-        setPageBrightTime({ brightTime: 300000 })
-      } catch (e) {}
+      keepOn(300000)
       title('Collega Spotify')
       this.line1 = text(30, 338, 330, 32, 22, C.white, 'Un attimo...', true)
       this.line2 = text(50, 370, 290, 28, 19, C.grey, '', true)

@@ -1,15 +1,30 @@
 import { createWidget, widget, align, text_style, setStatusBarVisible } from '@zos/ui'
-import { setPageBrightTime } from '@zos/display'
+import * as display from '@zos/display'
 
 export const C = { white: 0xffffff, grey: 0xa5abb6, card: 0x1c1f25, card2: 0x30343c, press: 0x50555f, green: 0x5fe36f, ink: 0x04240a, red: 0xff5c4a }
+
+// Finche' l'app e' aperta lo schermo resta acceso, anche con lo spegnimento automatico a 5 secondi
+export const keepOn = (ms) => {
+  const attempt = (f) => {
+    try {
+      f()
+    } catch (e) {
+      console.log('schermo ' + e)
+    }
+  }
+  attempt(() => display.setPageBrightTime({ brightTime: ms }))
+  attempt(() => display.pauseDropWristScreenOff({ duration: ms }))
+  attempt(() => display.pausePalmScreenOff({ duration: ms }))
+  attempt(() => display.setWakeUpRelaunch({ relaunch: true }))
+}
 
 export const setup = () => {
   try {
     setStatusBarVisible(false)
-    setPageBrightTime({ brightTime: 30000 })
   } catch (e) {
     console.log('setup ' + e)
   }
+  keepOn(60000)
 }
 
 // I testi sopra i pulsanti non devono intercettare il tocco

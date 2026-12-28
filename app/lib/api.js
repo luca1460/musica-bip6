@@ -1,13 +1,15 @@
 const send = (page, method, params, timeout) => page.request({ method, params }, { timeout })
 
-// iOS puo' mettere in pausa Zepp: se non risponde si ritenta una volta (solo per le letture,
+// iOS puo' mettere in pausa Zepp: se non risponde si ritenta due volte (solo per le letture,
 // cosi' un comando come "avanti" non viene eseguito due volte)
 export const api = (page, m, p, extra) => {
   const params = Object.assign({ m, p }, extra || {})
   const lost = (e) => ({ ok: false, status: 0, error: 'phone', detail: String((e && (e.message || e.code)) || e || 'vuoto') })
   const once = () => {
     try {
-      return send(page, 'api', params, 10000)
+      // Se il telefono dorme si scopre in 2,5 secondi invece di 5
+      if (page.messaging) page.messaging.shakeTimeout = 2500
+      return send(page, 'api', params, 8000)
     } catch (e) {
       return Promise.reject(e)
     }
@@ -15,7 +17,7 @@ export const api = (page, m, p, extra) => {
   return once()
     .catch((e) => {
       if (m !== 'GET') throw e
-      return once()
+      return once().catch(once)
     })
     .catch(lost)
     .then((r) => r || lost())

@@ -6,7 +6,7 @@ import { api, art, message, play, player } from '../lib/api'
 import { load, save, storeError } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
-const VERSION = '0.3.2'
+const VERSION = '0.3.3'
 const BAR_X = 88
 const BAR_W = 214
 const clock = (ms) => {
