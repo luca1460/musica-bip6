@@ -1,22 +1,38 @@
 const send = (page, method, params, timeout) => page.request({ method, params }, { timeout })
+const heard = (page, when) => {
+  if (page.messaging) page.messaging.heard = when
+}
 
 // iOS puo' mettere in pausa Zepp: se non risponde si ritenta due volte (solo per le letture,
-// cosi' un comando come "avanti" non viene eseguito due volte)
+// cosi' un comando come "avanti" non viene eseguito due volte). La scheda (page.hasty) non ritenta.
 export const api = (page, m, p, extra) => {
   const params = Object.assign({ m, p }, extra || {})
-  const lost = (e) => ({ ok: false, status: 0, error: 'phone', detail: String((e && (e.message || e.code)) || e || 'vuoto') })
+  // unsent: il telefono non ha risposto alla stretta di mano, quindi il comando non e' mai partito
+  const lost = (e) => {
+    const detail = String((e && (e.message || e.code)) || e || 'vuoto')
+    return { ok: false, status: 0, error: 'phone', detail, unsent: /shake|ble/i.test(detail) }
+  }
   const once = () => {
     try {
       // Se il telefono dorme si scopre in 2,5 secondi invece di 5
-      if (page.messaging) page.messaging.shakeTimeout = 2500
-      return send(page, 'api', params, 8000)
+      if (page.messaging) page.messaging.shakeTimeout = page.hasty ? 1500 : 2500
+      return send(page, 'api', params, page.hasty ? 6000 : 8000).then(
+        (r) => {
+          heard(page, Date.now())
+          return r
+        },
+        (e) => {
+          heard(page, 0)
+          throw e
+        }
+      )
     } catch (e) {
       return Promise.reject(e)
     }
   }
   return once()
     .catch((e) => {
-      if (m !== 'GET') throw e
+      if (m !== 'GET' || page.hasty) throw e
       return once().catch(once)
     })
     .catch(lost)
@@ -60,3 +76,7 @@ export const PLAYER = {
   a: { each: 'item.artists', of: 'name' }, g: { each: 'item.album.images', of: { u: 'url', w: 'width' } }
 }
 export const player = (page) => api(page, 'GET', '/me/player', { pick: PLAYER })
+
+// I prossimi due brani in coda: servono a mostrare subito il titolo quando si tocca "avanti"
+const queued = (i) => ({ u: 'queue.' + i + '.uri', n: 'queue.' + i + '.name', d: 'queue.' + i + '.duration_ms', a: { each: 'queue.' + i + '.artists', of: 'name' } })
+export const upcoming = (page) => api(page, 'GET', '/me/player/queue', { pick: { x: queued(0), y: queued(1) } })

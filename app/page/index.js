@@ -2,11 +2,11 @@ import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, widget, prop } from '@zos/ui'
 import { push, launchApp, SYSTEM_APP_MUSIC } from '@zos/router'
 import { C, setup, text, rect, img, icon, params } from '../lib/ui'
-import { api, art, message, play, player } from '../lib/api'
+import { api, art, message, play, player, upcoming } from '../lib/api'
 import { load, save, recall, note, storeError } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
-const VERSION = '0.3.5'
+const VERSION = '0.4.0'
 const BAR_X = 88
 const BAR_W = 214
 const clock = (ms) => {
@@ -20,7 +20,8 @@ Page(
 
     onInit() {
       // state contiene anche dati della libreria di comunicazione: si aggiunge, non si sostituisce
-      Object.assign(this.state, { p: null, error: null, liked: false, since: 0, artKey: '', busy: false, alive: true, ticks: 0, note: '', loading: false, loaded: false, version: 0 })
+      Object.assign(this.state, { p: null, error: null, liked: false, since: 0, artKey: '', alive: true, ticks: 0, loading: false, loaded: false, version: 0, pending: 0, chain: Promise.resolve(), seen: '', next: [], tapped: 0, paused: false, again: false, stale: null })
+      note('home', 1)
     },
 
     build() {
@@ -43,8 +44,8 @@ Page(
       w.play = both(154, 261, 82, 82, ['play', 'pause'], () => this.toggle())
       icon(265, 269, 66, 66, 'next', () => this.skip('next'))
       w.like = both(43, 362, 70, 50, ['like_off', 'like_on'], () => this.like())
-      icon(121, 362, 70, 50, 'list', () => push({ url: 'page/playlists' }))
-      icon(199, 362, 70, 50, 'devices', () => push({ url: 'page/devices' }))
+      icon(121, 362, 70, 50, 'list', () => this.open('page/playlists'))
+      icon(199, 362, 70, 50, 'devices', () => this.open('page/devices'))
       icon(277, 362, 70, 50, 'volume', () => this.volume())
       w.why = text(60, 414, 270, 22, 14, C.grey, '', true)
       this.draw()
@@ -53,19 +54,34 @@ Page(
       const cmd = load('cmd')
       if (cmd) save('cmd', null)
       const fresh = cmd && Date.now() - cmd.t < 15000 ? cmd.c : ''
-      if (fresh === 'list') push({ url: 'page/playlists' })
-      this.load().then(() => {
-        if (fresh === 'toggle') this.toggle()
-        else if (fresh === 'next' || fresh === 'previous') this.skip(fresh)
-      })
+      if (fresh === 'next' || fresh === 'previous') this.skip(fresh)
+      else {
+        this.load().then(() => {
+          if (fresh === 'toggle') this.toggle()
+        })
+      }
     },
 
     onResume() {
-      if (this.w) this.load()
+      this.state.paused = false
+      if (!this.w || this.state.pending) return
+      this.load()
+      // Tornando da playlist o dispositivi Spotify ci mette un attimo a cambiare brano
+      this.later(1500)
+    },
+
+    // Mentre si guarda un'altra pagina il Bluetooth resta libero per quella
+    onPause() {
+      this.state.paused = true
+    },
+
+    open(url) {
+      push({ url })
     },
 
     onDestroy() {
       this.state.alive = false
+      note('home', 0)
       if (this.timer) clearInterval(this.timer)
     },
 
@@ -77,29 +93,43 @@ Page(
 
     tick() {
       const s = this.state
+      if (s.paused) return
       s.ticks += 1
       this.progress()
       if (!s.loaded && s.loading) this.w.artist.setProperty(prop.TEXT, 'Contatto il telefono... ' + s.ticks)
       const ended = s.p && s.p.on && s.p.d && this.position() >= s.p.d
-      if (!s.busy && (ended || s.ticks % (s.p && s.p.on ? 6 : 15) === 0)) this.load()
+      if (!s.pending && (ended || s.ticks % 8 === 0)) this.load()
     },
 
     // Se nel frattempo e' partito un comando, la lettura vecchia viene ignorata
     load() {
       const s = this.state
-      if (s.loading) return Promise.resolve()
+      if (s.loading) {
+        s.again = true
+        return Promise.resolve()
+      }
+      s.again = false
       s.loading = true
       const version = s.version
       return player(this).then((r) => {
         s.loading = false
-        if (!s.alive || version !== s.version) return
+        if (!s.alive) return
+        if (version !== s.version) {
+          if (s.again && !s.pending) return this.load()
+          return
+        }
+        // Per un attimo Spotify risponde ancora col brano di prima: si aspetta senza tornare indietro
+        if (r.ok && s.stale && r.data && s.stale.old.indexOf(r.data.u) >= 0 && Date.now() < s.stale.until) {
+          this.later(600)
+          return
+        }
+        s.stale = null
         s.loaded = true
         s.error = r.ok ? null : r
         if (r.ok) {
-          const before = s.p && s.p.u
           s.p = r.data && r.data.u ? r.data : null
           s.since = Date.now()
-          if (s.p && s.p.u !== before) this.changed()
+          if (s.p && s.p.u !== s.seen) this.changed()
         }
         this.draw()
         if (r.error === 'login') this.connect(false)
@@ -121,25 +151,45 @@ Page(
       push({ url: 'page/login' })
     },
 
+    later(ms) {
+      setTimeout(() => {
+        if (this.state.alive && !this.state.pending && !this.state.paused) this.load()
+      }, ms)
+    },
+
     changed() {
-      const p = this.state.p
-      save('last', { n: p.n, a: (p.a || []).join(', ') })
-      this.state.liked = false
+      const s = this.state
+      const p = s.p
+      s.seen = p.u
+      s.liked = false
+      s.next = []
+      save('last', { n: p.n, a: (p.a || []).join(', '), on: p.on })
+      const same = () => s.alive && s.p && s.p.u === p.u
       api(this, 'GET', '/me/library/contains?uris=' + encodeURIComponent(p.u), { pick: { l: '0' } }).then((r) => {
-        if (!this.state.alive || !this.state.p || this.state.p.u !== p.u || !r.ok) return
-        this.state.liked = !!(r.data && r.data.l)
+        if (!same() || !r.ok) return
+        s.liked = !!(r.data && r.data.l)
         this.draw()
+        return upcoming(this).then((q) => {
+          if (same() && q.ok && q.data) s.next = [q.data.x, q.data.y].filter((t) => t && t.u && t.n)
+        })
       })
       const covers = (p.g || []).filter((g) => g.u).sort((a, b) => (a.w || 0) - (b.w || 0))
-      if (!covers.length) return
-      this.state.artKey = p.u
+      // Stesso album: la copertina e' gia' sull'orologio
+      if (!covers.length || covers[0].u === s.artKey) return
+      const key = (s.artKey = covers[0].u)
+      art(this, key, key + '|1')
       const mid = covers.filter((g) => (g.w || 0) >= 200)[0]
-      art(this, covers[0].u, p.u + '|1')
-      if (mid && mid !== covers[0]) {
-        setTimeout(() => {
-          if (this.state.alive && this.state.artKey === p.u) art(this, mid.u, p.u + '|2')
-        }, 2500)
-      }
+      if (mid && mid.u !== key) this.sharpen(mid.u, key)
+    },
+
+    // La copertina nitida occupa il Bluetooth per qualche secondo: parte solo quando non si tocca nulla
+    sharpen(url, key) {
+      setTimeout(() => {
+        const s = this.state
+        if (!s.alive || s.artKey !== key) return
+        if (s.paused || s.pending || Date.now() - s.tapped < 5000) this.sharpen(url, key)
+        else art(this, url, key + '|2')
+      }, 5000)
     },
 
     onReceivedFile(file) {
@@ -186,34 +236,39 @@ Page(
       this.progress()
     },
 
-    // Mostra subito il cambiamento, poi verifica con Spotify
+    // Mostra subito il cambiamento; i comandi toccati in fretta si mettono in fila, nessuno va perso
     command(change, request) {
       const s = this.state
-      if (s.busy) return
-      s.busy = true
-      s.version = (s.version || 0) + 1
+      s.pending += 1
+      s.version += 1
+      s.tapped = Date.now()
+      s.error = null
       if (change) change()
       this.draw()
-      request().then((r) => {
-        s.busy = false
-        s.version += 1
-        if (!s.alive) return
-        if (!r.ok) {
+      s.chain = s.chain
+        .then(request)
+        .catch((e) => ({ ok: false, status: 0, error: detail(e) }))
+        .then((r) => {
+          s.pending -= 1
+          s.version += 1
+          if (!s.alive) return
+          if (r.ok) {
+            if (!s.pending) this.later(400)
+            return
+          }
+          s.stale = null
           s.error = r
           this.draw()
-        }
-        setTimeout(() => {
-          if (!s.alive || s.busy) return
-          if (r.ok) this.load()
-          else if (r.error !== 'phone') {
+          if (r.error === 'phone' || s.pending) return
+          setTimeout(() => {
+            if (!s.alive || s.pending) return
             this.load().then(() => {
-              if (!s.alive || s.error) return
+              if (!s.alive || s.error || s.pending) return
               s.error = r
               this.draw()
             })
-          }
-        }, 700)
-      })
+          }, 700)
+        })
     },
 
     freeze(on) {
@@ -234,7 +289,17 @@ Page(
     },
 
     skip(way) {
-      this.command(null, () => api(this, 'POST', '/me/player/' + way))
+      const s = this.state
+      const p = s.p
+      this.command(() => {
+        if (!p) return
+        const t = way === 'next' && s.next.shift()
+        // Con "avanti" il titolo nuovo si conosce gia'
+        if (t) s.p = Object.assign({}, p, t, { on: true })
+        s.p.pos = 0
+        s.since = Date.now()
+        if (way === 'next') s.stale = { old: ((s.stale && s.stale.old) || []).concat(p.u), until: Date.now() + 3000 }
+      }, () => api(this, 'POST', '/me/player/' + way))
     },
 
     shuffle() {
