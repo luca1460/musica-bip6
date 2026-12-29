@@ -5,13 +5,16 @@
 :root{color-scheme:dark}*{box-sizing:border-box}
 body{margin:0;min-height:100vh;background:#0e1013;color:#fff;font:17px/1.5 -apple-system,system-ui,sans-serif;display:flex;justify-content:center;padding:40px 20px}
 main{width:100%;max-width:440px}h1{font-size:28px;margin:0 0 8px}p{color:#b4bac4;margin:0 0 20px}ol{color:#dfe3e9;padding-left:22px}li{margin:8px 0}
-button{width:100%;min-height:54px;border:0;border-radius:27px;background:#5fe36f;color:#04240a;font:700 18px inherit;font-family:inherit;margin:8px 0}
+button{width:100%;min-height:54px;border:0;border-radius:27px;background:#5fe36f;color:#04240a;font:700 18px inherit;font-family:inherit;margin:8px 0}button:disabled{background:#2a2f37;color:#8b929d}
 textarea{width:100%;height:110px;border-radius:14px;border:1px solid #333a44;background:#1c1f25;color:#fff;padding:12px;font:13px ui-monospace,monospace;word-break:break-all}
 .w{color:#ffc832;font-size:15px}[hidden]{display:none}
 </style></head><body><main>
 <h1>Musica Bip 6</h1>
 <section id="start"><p>Collega il tuo account Spotify all'app dell'orologio. La password la inserisci solo sulla pagina di Spotify.</p><button id="go">Accedi a Spotify</button></section>
-<section id="sent" hidden><p>Fatto! Ora <b>apri Zepp</b> e guarda l'orologio: in pochi secondi compare "Collegato".</p></section>
+<section id="sent" hidden><p>Spotify ha accettato l'accesso. Manca solo il passaggio all'orologio.</p>
+<button id="c1">1. Copia il codice</button><button id="c2" disabled>2. Apri ntfy</button>
+<ol start="3"><li>In ntfy tocca la casella in fondo alla pagina, incolla e invia</li><li>Apri Zepp, poi Musica sull'orologio: in pochi secondi compare "Collegato!"</li></ol>
+<p>Fallo entro 10 minuti. Il codice vale una volta sola e funziona solo con il tuo orologio.</p></section>
 <section id="wait" hidden><p>Un attimo...</p></section>
 <section id="done" hidden><p>Accesso riuscito. Copia il codice e incollalo nell'app Zepp.</p><button id="copy">Copia il codice</button><textarea id="code" readonly aria-label="Codice di accesso"></textarea>
 <ol><li>In Zepp apri le impostazioni dell'app Musica</li><li>Tocca "Codice di accesso" e incolla</li></ol><p class="w">Il codice vale come una password: non mandarlo a nessuno.</p></section>
@@ -25,14 +28,16 @@ const b64=b=>btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g,'-').
 const rnd=()=>b64(crypto.getRandomValues(new Uint8Array(48)));
 const watch=()=>/^#w[A-Za-z0-9]{20,40}\.[\w-]{43}$/.test(location.hash)?location.hash.slice(1).split('.'):null;
 const auth=(s,c)=>location.href='https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:ID,response_type:'code',redirect_uri:HOME,scope:SCOPE,state:s,code_challenge_method:'S256',code_challenge:c});
-const relay=(t,m)=>fetch('https://ntfy.sh/'+t,{method:'POST',body:m}).then(r=>{if(!r.ok)throw 0});
 async function login(){const w=watch();if(w)return auth(w[0],w[1]);
  const v=rnd(),s=rnd();localStorage.setItem('pk',JSON.stringify({v,s}));
  const c=b64(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)));
  auth(s,c)}
-async function toWatch(q){show('wait');const t=q.get('state'),m=q.get('code')?'code:'+q.get('code'):'annullato';
- try{await relay(t,m);history.replaceState(null,'',location.pathname);q.get('code')?show('sent'):fail('Accesso annullato. Sull\'orologio tocca Riprova e inquadra il nuovo QR.')}
- catch(e){fail('Invio all\'orologio non riuscito. Controlla la connessione.');$('again').onclick=()=>toWatch(q)}}
+// ntfy.sh non accetta messaggi inviati da altri siti: li invia la persona dal sito di ntfy
+function toWatch(q){if(!q.get('code'))return fail('Accesso annullato. Inquadra di nuovo il QR sull\'orologio.');
+ const m='code:'+q.get('code');show('sent');
+ $('c1').onclick=async()=>{try{await navigator.clipboard.writeText(m)}catch(e){const a=document.createElement('textarea');a.value=m;document.body.append(a);a.select();document.execCommand('copy');a.remove()}
+  $('c1').textContent='Copiato';$('c2').disabled=false};
+ $('c2').onclick=()=>location.href='https://ntfy.sh/'+q.get('state')}
 async function back(q){show('wait');history.replaceState(null,'',location.pathname);
  let pk=null;try{pk=JSON.parse(localStorage.getItem('pk'))}catch(e){}localStorage.removeItem('pk');
  if(q.get('error'))return fail('Accesso annullato: '+q.get('error'));
