@@ -1,7 +1,8 @@
 import { BasePage } from '@zeppos/zml/base-page'
-import { deleteWidget } from '@zos/ui'
+import { deleteWidget, event, prop } from '@zos/ui'
+import { onGesture, offGesture, GESTURE_LEFT } from '@zos/interaction'
 import { back } from '@zos/router'
-import { C, setup, text, rect, img, button, title, params } from '../lib/ui'
+import { C, setup, text, rect, img, button, icon, title, params } from '../lib/ui'
 import { api, message, play } from '../lib/api'
 import { note } from '../lib/store'
 import { safe, detail } from '../lib/safe'
@@ -15,7 +16,7 @@ Page(
     state: {},
 
     onInit(p) {
-      Object.assign(this.state, { alive: true, y: 134, offset: 0, list: params(p), uris: [], busy: false })
+      Object.assign(this.state, { alive: true, y: 134, offset: 0, list: params(p), uris: [], busy: false, queued: {}, touch: null, swiped: 0 })
     },
 
     oops(where, e) {
@@ -36,10 +37,56 @@ Page(
       img(217, 84, 'ico/s_shuffle.png')
       text(250, 70, 110, 52, 23, C.white, 'Casuale')
       this.more()
+      this.swipes()
     },
 
     onDestroy() {
       this.state.alive = false
+      try {
+        offGesture()
+      } catch (e) {}
+    },
+
+    // Scorrere un brano verso sinistra lo mette in coda. Se l'orologio non lo permette resta il tasto +
+    swipes() {
+      const s = this.state
+      try {
+        onGesture({
+          callback: (g) => {
+            const t = s.touch
+            if (g !== GESTURE_LEFT || !t || Date.now() - t.at > 1500) return false
+            s.touch = null
+            s.swiped = Date.now()
+            t.add()
+            return true
+          }
+        })
+      } catch (e) {
+        console.log('gesti ' + e)
+      }
+    },
+
+    // Aggiunge alla coda senza interrompere il brano in corso
+    queue(t, y, plus) {
+      const s = this.state
+      if (s.queued[y]) return
+      s.queued[y] = 1
+      const mark = (name) => img(324, y + 17, 'ico/' + name + '.png')
+      const cover = rect(312, y + 6, 58, 60, 12, C.card)
+      const wait = text(312, y, 58, 72, 24, C.grey, '...', true)
+      api(this, 'POST', '/me/player/queue?uri=' + encodeURIComponent(t.u)).then((r) => {
+        if (r.ok) note('touched', 1)
+        if (!s.alive) return
+        deleteWidget(wait)
+        if (r.ok) {
+          mark('ok')
+          return
+        }
+        s.queued[y] = 0
+        deleteWidget(cover)
+        const sub = plus.sub
+        sub.setProperty(prop.MORE, { text: message(r), color: C.red })
+      })
     },
 
     note(value, color) {
@@ -80,9 +127,20 @@ Page(
     row(t) {
       const y = this.state.y
       this.state.uris.push(t.u)
-      button(14, y, 362, 72, '', () => this.start(t.u), { radius: 18 })
-      text(32, y + 6, 326, 34, 24, C.white, t.n)
-      text(32, y + 38, 326, 26, 18, C.grey, (t.a || []).join(', '))
+      const s = this.state
+      const row = {}
+      const add = () => this.queue(t, y, row)
+      const bg = button(14, y, 362, 72, '', () => {
+        if (Date.now() - s.swiped > 600) this.start(t.u)
+      }, { radius: 18 })
+      try {
+        bg.addEventListener(event.CLICK_DOWN, () => {
+          s.touch = { at: Date.now(), add }
+        })
+      } catch (e) {}
+      text(32, y + 6, 272, 34, 24, C.white, t.n)
+      row.sub = text(32, y + 38, 272, 26, 18, C.grey, (t.a || []).join(', '))
+      icon(308, y, 68, 72, 'plus_row', add)
       this.state.y += 80
     },
 

@@ -56,6 +56,10 @@ export const icon = (x, y, w, h, name, click_func) =>
     x, y, w, h, text: '', normal_src: 'ico/' + name + '.png', press_src: 'ico/' + name + '_p.png', click_func
   })
 
+const TINTS = [0x145054, 0x5c224e, 0x463c1e, 0x24346e, 0x3c4a2a, 0x5a2e22]
+export const tint = (name) => TINTS[(name || '').length % TINTS.length]
+export const initial = (name) => (name || '?').charAt(0).toUpperCase()
+
 export const title = (value) => text(70, 22, 250, 44, 28, C.white, value, true)
 
 export const params = (p) => {

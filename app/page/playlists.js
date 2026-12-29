@@ -1,21 +1,20 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { deleteWidget } from '@zos/ui'
 import { push, back, replace } from '@zos/router'
-import { C, setup, text, rect, img, button, title } from '../lib/ui'
-import { api, message } from '../lib/api'
+import { C, setup, text, rect, img, button, icon, title, tint, initial } from '../lib/ui'
+import { message, playlists, STEP } from '../lib/api'
 import { recall, note, load, save } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
-const STEP = 20
-const TINTS = [0x145054, 0x5c224e, 0x463c1e, 0x24346e, 0x3c4a2a, 0x5a2e22]
-const PICK = { l: { each: 'items', of: { i: 'id', u: 'uri', n: 'name', c: 'items.total', o: 'tracks.total' } }, m: 'next' }
+const LIKED = { liked: 1, n: 'Brani che ti piacciono' }
 
+// Prima le playlist con la stella (le stesse della scheda), poi le altre
 Page(
   BasePage(safe({
     state: {},
 
     onInit() {
-      Object.assign(this.state, { alive: true, y: 72, offset: 0, rows: [], shown: '' })
+      Object.assign(this.state, { alive: true, y: 72, offset: 0, rows: [], all: [], more: 0, shown: '', stars: load('stars') || [] })
     },
 
     // Musica appena avviata da un elenco: si torna al brano in corso
@@ -24,7 +23,6 @@ Page(
       if (!t) return false
       note('started', 0)
       if (Date.now() - t > 5000) return false
-      // Se l'elenco e' stato aperto dalla scheda, sotto non c'e' la pagina del brano
       if (recall('home')) back()
       else replace({ url: 'page/index' })
       return true
@@ -46,11 +44,11 @@ Page(
       if (this.leave()) return
       setup()
       title('Playlist')
-      this.row({ liked: 1, n: 'Brani che ti piacciono' })
       // Subito l'elenco dell'ultima volta, poi si aggiorna se e' cambiato
       const old = load('lists')
-      if (old && old.l && old.l.length) this.fill(old)
-      this.more(true)
+      if (old && old.l && old.l.length) this.first(old)
+      else this.render()
+      this.fetch(true)
     },
 
     onDestroy() {
@@ -61,78 +59,87 @@ Page(
       push({ url: 'page/tracks', params: { i: p.i, u: p.u, n: p.n, liked: p.liked } })
     },
 
-    row(p) {
+    star(p) {
+      const s = this.state
+      const on = s.stars.some((x) => x.u === p.u)
+      s.stars = on ? s.stars.filter((x) => x.u !== p.u) : s.stars.concat({ i: p.i, u: p.u, n: p.n, c: p.c === undefined ? p.o : p.c })
+      save('stars', s.stars)
+      // Dopo il tocco: ridisegnando si cancella anche la stella appena toccata
+      setTimeout(() => {
+        if (s.alive) this.render()
+      }, 30)
+    },
+
+    row(p, starred) {
       const s = this.state
       const y = s.y
       const count = p.c === undefined ? p.o : p.c
-      const add = (w) => {
-        if (!p.liked) s.rows.push(w)
-      }
-      add(button(14, y, 362, 80, '', () => this.open(p), { radius: 20 }))
-      if (p.liked) img(24, y + 10, 'ico/liked.png')
+      s.rows.push(button(14, y, 362, 80, '', () => this.open(p), { radius: 20 }))
+      if (p.liked) s.rows.push(img(24, y + 10, 'ico/liked.png'))
       else {
-        add(rect(24, y + 10, 60, 60, 9, TINTS[(p.n || '').length % TINTS.length]))
-        add(text(24, y + 10, 60, 60, 30, C.white, (p.n || '?').charAt(0).toUpperCase(), true))
+        s.rows.push(
+          rect(24, y + 10, 60, 60, 9, tint(p.n)),
+          text(24, y + 10, 60, 60, 30, C.white, initial(p.n), true),
+          icon(312, y, 64, 80, starred ? 'star_on' : 'star_off', () => this.star(p))
+        )
       }
-      if (count === undefined) add(text(98, y, 262, 80, 24, C.white, p.n || 'Playlist'))
-      else {
-        add(text(98, y + 8, 262, 36, 24, C.white, p.n || 'Playlist'))
-        add(text(98, y + 42, 262, 28, 18, C.grey, count + ' brani'))
-      }
+      const w = p.liked ? 262 : 212
+      if (count === undefined) s.rows.push(text(98, y, w, 80, 24, C.white, p.n || 'Playlist'))
+      else s.rows.push(text(98, y + 8, w, 36, 24, C.white, p.n || 'Playlist'), text(98, y + 42, w, 28, 18, C.grey, count + ' brani'))
       s.y += 88
     },
 
-    // Prima parte dell'elenco: sostituisce quella mostrata
-    fill(data) {
+    render() {
       const s = this.state
-      const now = JSON.stringify(data)
-      if (s.shown === now) return
       s.rows.forEach((w) => deleteWidget(w))
       s.rows = []
-      s.y = 160
-      s.offset = 0
-      s.shown = now
-      this.append(data)
-    },
-
-    append(data) {
-      const s = this.state
-      data.l.forEach((p) => this.row(p))
-      s.offset += STEP
-      if (data.m) {
-        const next = button(110, s.y, 170, 50, 'Altre', () => {
-          s.rows = s.rows.filter((w) => w !== next)
-          deleteWidget(next)
-          this.more()
-        })
-        s.rows.push(next)
-      }
+      s.y = 72
+      const mine = {}
+      s.stars.forEach((p) => {
+        mine[p.u] = 1
+        this.row(s.all.filter((x) => x.u === p.u)[0] || p, true)
+      })
+      this.row(LIKED)
+      s.all.forEach((p) => {
+        if (!mine[p.u]) this.row(p, false)
+      })
+      if (s.more) s.rows.push(button(110, s.y, 170, 50, 'Altre', () => this.fetch(false)))
       s.rows.push(rect(194, s.y + 90, 2, 2, 0, 0x000000))
     },
 
-    more(first) {
+    first(data) {
       const s = this.state
-      const wait = s.shown && first ? null : text(40, s.y, 310, 56, 21, C.grey, 'Un attimo...', true)
-      api(this, 'GET', '/me/playlists?limit=' + STEP + '&offset=' + (first ? 0 : s.offset), { pick: PICK }).then((r) => {
+      const now = JSON.stringify(data)
+      if (s.shown === now) return
+      Object.assign(s, { shown: now, all: data.l, more: data.m, offset: STEP })
+      this.render()
+    },
+
+    fetch(first) {
+      const s = this.state
+      if (s.busy) return
+      s.busy = true
+      const quiet = first && s.shown
+      const info = quiet ? null : text(40, s.y + (s.more ? 56 : 0), 310, 40, 21, C.grey, 'Un attimo...', true)
+      playlists(this, first ? 0 : s.offset).then((r) => {
+        s.busy = false
         if (!s.alive) return
-        if (wait) deleteWidget(wait)
+        if (info) deleteWidget(info)
         if (!r.ok) {
-          if (!wait) return
-          const info = text(40, s.y, 310, 40, 21, C.red, message(r), true)
-          const retry = button(110, s.y + 44, 170, 50, 'Riprova', () => {
-            deleteWidget(info)
-            deleteWidget(retry)
-            this.more(first)
-          })
+          if (quiet) return
+          s.rows.push(text(40, s.y + 56, 310, 40, 21, C.red, message(r), true))
+          if (!s.more) s.rows.push(button(110, s.y, 170, 50, 'Riprova', () => this.fetch(first)))
           return
         }
-        const data = { l: r.data.l || [], m: r.data.m ? 1 : 0 }
-        if (!first) this.append(data)
-        else {
-          save('lists', data)
-          // Se intanto si sono caricate altre playlist non si ricomincia da capo
-          if (s.offset <= STEP) this.fill(data)
+        if (first) {
+          save('lists', r.data)
+          this.first(r.data)
+          return
         }
+        s.all = s.all.concat(r.data.l)
+        s.offset += STEP
+        s.more = r.data.m
+        this.render()
       })
     }
   }))

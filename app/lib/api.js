@@ -3,20 +3,16 @@ const heard = (page, when) => {
   if (page.messaging) page.messaging.heard = when
 }
 
-// iOS puo' mettere in pausa Zepp: se non risponde si ritenta due volte (solo per le letture,
-// cosi' un comando come "avanti" non viene eseguito due volte). La scheda (page.hasty) non ritenta.
+// iOS puo' mettere in pausa Zepp, e il primo messaggio serve solo a svegliarlo. Le letture si
+// ripetono sempre; un comando solo se la stretta di mano e' fallita, cioe' se non e' mai partito:
+// cosi' "avanti" non viene eseguito due volte.
 export const api = (page, m, p, extra) => {
   const params = Object.assign({ m, p }, extra || {})
-  // unsent: il telefono non ha risposto alla stretta di mano, quindi il comando non e' mai partito
-  const lost = (e) => {
-    const detail = String((e && (e.message || e.code)) || e || 'vuoto')
-    return { ok: false, status: 0, error: 'phone', detail, unsent: /shake|ble/i.test(detail) }
-  }
+  const why = (e) => String((e && (e.message || e.code)) || e || 'vuoto')
   const once = () => {
     try {
-      // Se il telefono dorme si scopre in 2,5 secondi invece di 5
-      if (page.messaging) page.messaging.shakeTimeout = page.hasty ? 1500 : 2500
-      return send(page, 'api', params, page.hasty ? 6000 : 8000).then(
+      if (page.messaging) page.messaging.shakeTimeout = 2500
+      return send(page, 'api', params, 8000).then(
         (r) => {
           heard(page, Date.now())
           return r
@@ -30,13 +26,12 @@ export const api = (page, m, p, extra) => {
       return Promise.reject(e)
     }
   }
-  return once()
-    .catch((e) => {
-      if (m !== 'GET' || page.hasty) throw e
-      return once().catch(once)
-    })
-    .catch(lost)
-    .then((r) => r || lost())
+  const again = (e) => {
+    if (m === 'GET' || /shake/i.test(why(e))) return once()
+    throw e
+  }
+  const lost = (e) => ({ ok: false, status: 0, error: 'phone', detail: why(e) })
+  return once().catch(again).catch(again).catch(lost).then((r) => r || lost())
 }
 
 export const art = (page, url, key) => {
@@ -46,11 +41,11 @@ export const art = (page, url, key) => {
 }
 
 export const message = (r) => {
-  if (r.error === 'phone') return 'Il telefono non risponde'
-  if (r.error === 'login') return 'Tocca play per collegare Spotify'
+  if (r.error === 'phone') return "Apri Zepp sull'iPhone"
+  if (r.error === 'login') return 'Tocca play e accedi'
   if (r.status === 404 || r.error === 'NO_ACTIVE_DEVICE') return "Apri Spotify sull'iPhone"
-  if (r.status === 403) return 'Non permesso da Spotify'
-  if (r.status === 429) return 'Troppe richieste, aspetta'
+  if (r.status === 403) return 'Spotify non lo permette'
+  if (r.status === 429) return 'Aspetta un attimo'
   return 'Errore ' + (r.status || r.error)
 }
 
@@ -80,3 +75,10 @@ export const player = (page) => api(page, 'GET', '/me/player', { pick: PLAYER })
 // I prossimi due brani in coda: servono a mostrare subito il titolo quando si tocca "avanti"
 const queued = (i) => ({ u: 'queue.' + i + '.uri', n: 'queue.' + i + '.name', d: 'queue.' + i + '.duration_ms', a: { each: 'queue.' + i + '.artists', of: 'name' } })
 export const upcoming = (page) => api(page, 'GET', '/me/player/queue', { pick: { x: queued(0), y: queued(1) } })
+
+// Playlist: solo quelle proprie dichiarano il numero di brani
+export const STEP = 20
+export const playlists = (page, offset) =>
+  api(page, 'GET', '/me/playlists?limit=' + STEP + '&offset=' + offset, {
+    pick: { l: { each: 'items', of: { i: 'id', u: 'uri', n: 'name', c: 'items.total', o: 'tracks.total' } }, m: 'next' }
+  }).then((r) => (r.ok ? { ok: true, data: { l: (r.data && r.data.l) || [], m: r.data && r.data.m ? 1 : 0 } } : r))

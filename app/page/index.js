@@ -1,13 +1,15 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { createWidget, widget, prop } from '@zos/ui'
-import { push, launchApp, SYSTEM_APP_MUSIC } from '@zos/router'
+import { push } from '@zos/router'
 import { C, setup, text, rect, img, icon, params } from '../lib/ui'
 import { api, art, message, play, player, upcoming } from '../lib/api'
-import { load, save, recall, note, storeError } from '../lib/store'
+import { load, save, recall, note } from '../lib/store'
 import { safe, detail } from '../lib/safe'
 
-const VERSION = '0.4.0'
+const VERSION = '0.5.0'
+const ART = 98
 const BAR_X = 88
+const BAR_Y = 166
 const BAR_W = 214
 const clock = (ms) => {
   const s = Math.max(0, Math.floor(ms / 1000))
@@ -20,51 +22,58 @@ Page(
 
     onInit() {
       // state contiene anche dati della libreria di comunicazione: si aggiunge, non si sostituisce
-      Object.assign(this.state, { p: null, error: null, liked: false, since: 0, artKey: '', alive: true, ticks: 0, loading: false, loaded: false, version: 0, pending: 0, chain: Promise.resolve(), seen: '', next: [], tapped: 0, paused: false, again: false, stale: null })
+      Object.assign(this.state, { p: null, error: null, liked: false, since: 0, artKey: '', alive: true, ticks: 0, loading: false, loaded: false, version: 0, pending: 0, chain: Promise.resolve(), seen: '', next: [], tapped: 0, paused: false, again: false, stale: null, wanted: '' })
       note('home', 1)
     },
 
     build() {
       setup()
       const w = (this.w = {})
-      img(137, 22, 'ico/cover.png')
-      w.art = createWidget(widget.IMG, { x: 137, y: 22, w: 116, h: 116, auto_scale: true, src: 'ico/cover.png' })
-      w.title = text(30, 142, 330, 38, 28, C.white, 'Musica', true)
-      w.artist = text(40, 178, 310, 30, 21, C.grey, 'Un attimo...', true)
-      rect(BAR_X, 221, BAR_W, 6, 3, C.card2)
-      w.bar = rect(BAR_X, 221, 6, 6, 3, C.green)
-      w.now = text(BAR_X, 230, 80, 22, 16, C.grey, '')
-      w.end = text(BAR_X + BAR_W - 40, 230, 60, 22, 16, C.grey, '')
+      img(32, 38, 'ico/cover.png')
+      w.art = createWidget(widget.IMG, { x: 32, y: 38, w: ART, h: ART, auto_scale: true, src: 'ico/cover.png' })
+      w.title = text(146, 50, 220, 40, 28, C.white, 'Musica')
+      w.artist = text(146, 90, 220, 30, 21, C.grey, 'Un attimo...')
+      rect(BAR_X, BAR_Y, BAR_W, 7, 3, C.card2)
+      w.bar = rect(BAR_X, BAR_Y, 7, 7, 3, C.green)
+      w.now = text(BAR_X, 176, 80, 22, 16, C.grey, '')
+      w.end = text(BAR_X + BAR_W - 40, 176, 60, 22, 16, C.grey, '')
 
       // Ogni stato e' un pulsante a parte, mostrato o nascosto secondo il caso
       const both = (x, y, bw, bh, names, tap) => names.map((n) => icon(x, y, bw, bh, n, tap))
-      w.shuffle = both(24, 200, 56, 52, ['shuffle_off', 'shuffle_on'], () => this.shuffle())
-      w.repeat = both(310, 200, 56, 52, ['repeat_off', 'repeat_all', 'repeat_one'], () => this.repeat())
-      icon(59, 269, 66, 66, 'prev', () => this.skip('previous'))
-      w.play = both(154, 261, 82, 82, ['play', 'pause'], () => this.toggle())
-      icon(265, 269, 66, 66, 'next', () => this.skip('next'))
-      w.like = both(43, 362, 70, 50, ['like_off', 'like_on'], () => this.like())
-      icon(121, 362, 70, 50, 'list', () => this.open('page/playlists'))
-      icon(199, 362, 70, 50, 'devices', () => this.open('page/devices'))
-      icon(277, 362, 70, 50, 'volume', () => this.volume())
-      w.why = text(60, 414, 270, 22, 14, C.grey, '', true)
+      w.shuffle = both(22, 143, 56, 52, ['shuffle_off', 'shuffle_on'], () => this.shuffle())
+      w.repeat = both(312, 143, 56, 52, ['repeat_off', 'repeat_all', 'repeat_one'], () => this.repeat())
+      icon(44, 210, 88, 88, 'prev', () => this.previous())
+      w.play = both(144, 203, 102, 102, ['play', 'pause'], () => this.toggle())
+      icon(258, 210, 88, 88, 'next', () => this.next())
+      w.like = both(23, 322, 80, 62, ['like_off', 'like_on'], () => this.like())
+      icon(111, 322, 80, 62, 'queue', () => this.open('page/queue'))
+      icon(199, 322, 80, 62, 'list', () => this.open('page/playlists'))
+      icon(287, 322, 80, 62, 'devices', () => this.open('page/devices'))
+      ;['Salva', 'Coda', 'Playlist', 'Audio'].forEach((n, k) => text(19 + k * 88, 388, 88, 24, 17, C.grey, n, true))
       this.draw()
 
       this.timer = setInterval(() => this.tick(), 1000)
       const cmd = load('cmd')
       if (cmd) save('cmd', null)
-      const fresh = cmd && Date.now() - cmd.t < 15000 ? cmd.c : ''
-      if (fresh === 'next' || fresh === 'previous') this.skip(fresh)
-      else {
-        this.load().then(() => {
-          if (fresh === 'toggle') this.toggle()
-        })
-      }
+      if (cmd && cmd.u && Date.now() - cmd.t < 15000) this.start(cmd)
+      else this.load()
+    },
+
+    // Playlist toccata sulla scheda
+    start(list) {
+      this.command(() => {
+        this.state.wanted = list.n
+      }, () => play(this, { context_uri: list.u }))
     },
 
     onResume() {
       this.state.paused = false
       if (!this.w || this.state.pending) return
+      // Dopo aver messo in coda qualcosa, i prossimi brani vanno riletti
+      if (recall('touched')) {
+        note('touched', 0)
+        this.state.seen = ''
+      }
       this.load()
       // Tornando da playlist o dispositivi Spotify ci mette un attimo a cambiare brano
       this.later(1500)
@@ -96,7 +105,7 @@ Page(
       if (s.paused) return
       s.ticks += 1
       this.progress()
-      if (!s.loaded && s.loading) this.w.artist.setProperty(prop.TEXT, 'Contatto il telefono... ' + s.ticks)
+      if (!s.loaded && s.loading) this.w.artist.setProperty(prop.TEXT, 'Un attimo... ' + s.ticks)
       const ended = s.p && s.p.on && s.p.d && this.position() >= s.p.d
       if (!s.pending && (ended || s.ticks % 8 === 0)) this.load()
     },
@@ -161,7 +170,8 @@ Page(
       const s = this.state
       const p = s.p
       s.seen = p.u
-      s.liked = false
+      if (s.last !== p.u) s.liked = false
+      s.last = p.u
       s.next = []
       save('last', { n: p.n, a: (p.a || []).join(', '), on: p.on })
       const same = () => s.alive && s.p && s.p.u === p.u
@@ -199,7 +209,7 @@ Page(
         if (!s.alive || key[0] !== s.artKey || (s.artShown === key[0] && s.artLevel > Number(key[1]))) return
         s.artShown = key[0]
         s.artLevel = Number(key[1])
-        this.w.art.setProperty(prop.MORE, { x: 137, y: 22, w: 116, h: 116, auto_scale: true, src: file.filePath })
+        this.w.art.setProperty(prop.MORE, { x: 32, y: 38, w: ART, h: ART, auto_scale: true, src: file.filePath })
       }
       if (file.readyState === 'transferred') return show()
       file.on('change', (e) => {
@@ -210,8 +220,8 @@ Page(
     progress() {
       const p = this.state.p
       const pos = this.position()
-      const width = p && p.d ? Math.max(6, Math.round((BAR_W * pos) / p.d)) : 6
-      this.w.bar.setProperty(prop.MORE, { x: BAR_X, y: 221, w: width, h: 6, radius: 3, color: p ? C.green : C.card2 })
+      const width = p && p.d ? Math.max(7, Math.round((BAR_W * pos) / p.d)) : 7
+      this.w.bar.setProperty(prop.MORE, { x: BAR_X, y: BAR_Y, w: width, h: 7, radius: 3, color: p ? C.green : C.card2 })
       this.w.now.setProperty(prop.TEXT, p ? clock(pos) : 'v' + VERSION)
       if (!p) this.w.end.setProperty(prop.TEXT, '')
     },
@@ -225,14 +235,12 @@ Page(
       only(w.repeat, p && p.rp === 'context' ? 1 : p && p.rp === 'track' ? 2 : 0)
       only(w.play, p && p.on ? 1 : 0)
       only(w.like, p && s.liked ? 1 : 0)
-      w.title.setProperty(prop.TEXT, p ? p.n : s.loaded || s.error ? 'Niente in riproduzione' : 'Musica')
+      w.title.setProperty(prop.TEXT, s.wanted || (p ? p.n : s.loaded || s.error ? 'Nessun brano' : 'Musica'))
       w.artist.setProperty(prop.MORE, {
-        text: s.error ? message(s.error) : p ? (p.a || []).join(', ') : s.loaded ? 'Scegli una playlist' : 'Un attimo...',
+        text: s.error ? message(s.error) : s.wanted ? 'Avvio...' : p ? (p.a || []).join(', ') : s.loaded ? 'Scegli una playlist' : 'Un attimo...',
         color: s.error ? C.red : C.grey
       })
       w.end.setProperty(prop.TEXT, p ? clock(p.d || 0) : '')
-      const why = (s.error && s.error.detail) || storeError
-      this.w.why.setProperty(prop.TEXT, !p && why ? String(why).slice(0, 60) : '')
       this.progress()
     },
 
@@ -250,6 +258,7 @@ Page(
         .catch((e) => ({ ok: false, status: 0, error: detail(e) }))
         .then((r) => {
           s.pending -= 1
+          s.wanted = ''
           s.version += 1
           if (!s.alive) return
           if (r.ok) {
@@ -259,11 +268,13 @@ Page(
           s.stale = null
           s.error = r
           this.draw()
-          if (r.error === 'phone' || s.pending) return
+          if (s.pending) return
           setTimeout(() => {
             if (!s.alive || s.pending) return
             this.load().then(() => {
               if (!s.alive || s.error || s.pending) return
+              // Il telefono intanto si e' svegliato: conta lo stato vero, non l'errore di prima
+              if (r.error === 'phone') return
               s.error = r
               this.draw()
             })
@@ -288,18 +299,30 @@ Page(
       else this.command(p ? () => this.freeze(true) : null, () => play(this))
     },
 
-    skip(way) {
+    next() {
       const s = this.state
       const p = s.p
       this.command(() => {
         if (!p) return
-        const t = way === 'next' && s.next.shift()
         // Con "avanti" il titolo nuovo si conosce gia'
+        const t = s.next.shift()
         if (t) s.p = Object.assign({}, p, t, { on: true })
         s.p.pos = 0
         s.since = Date.now()
-        if (way === 'next') s.stale = { old: ((s.stale && s.stale.old) || []).concat(p.u), until: Date.now() + 3000 }
-      }, () => api(this, 'POST', '/me/player/' + way))
+        s.stale = { old: ((s.stale && s.stale.old) || []).concat(p.u), until: Date.now() + 3000 }
+      }, () => api(this, 'POST', '/me/player/next'))
+    },
+
+    // Come nell'app di Spotify: dopo i primi secondi, o se non c'e' un brano prima, riparte da capo
+    previous() {
+      const s = this.state
+      const restart = () => api(this, 'PUT', '/me/player/seek?position_ms=0')
+      const late = this.position() > 4000
+      this.command(() => {
+        if (!s.p) return
+        s.p.pos = 0
+        s.since = Date.now()
+      }, () => (late ? restart() : api(this, 'POST', '/me/player/previous').then((r) => (r.ok || r.status !== 403 ? r : restart()))))
     },
 
     shuffle() {
@@ -321,14 +344,10 @@ Page(
       if (!s.p) return
       const on = !s.liked
       const uri = encodeURIComponent(s.p.u)
-      this.command(() => (s.liked = on), () => api(this, on ? 'PUT' : 'DELETE', '/me/library?uris=' + uri))
-    },
-
-    // Cassa e computer: volume nostro. iPhone: Spotify non lo permette, si apre il controller dell'orologio
-    volume() {
-      const p = this.state.p
-      if (p && p.ds) push({ url: 'page/volume', params: { v: p.dv === undefined ? 50 : p.dv, n: p.dn || '' } })
-      else launchApp({ appId: SYSTEM_APP_MUSIC, native: true })
+      this.command(() => (s.liked = on), () => api(this, on ? 'PUT' : 'DELETE', '/me/library?uris=' + uri, { x: 1 }).then((r) => {
+        if (!r.ok) s.liked = !on
+        return r
+      }))
     }
   }))
 )

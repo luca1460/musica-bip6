@@ -1,6 +1,6 @@
 import { BasePage } from '@zeppos/zml/base-page'
 import { deleteWidget } from '@zos/ui'
-import { back } from '@zos/router'
+import { push, back } from '@zos/router'
 import { C, setup, text, img, button, title } from '../lib/ui'
 import { api, devices, message } from '../lib/api'
 import { safe, detail } from '../lib/safe'
@@ -59,6 +59,11 @@ Page(
             text(100, y + 46, 262, 28, 19, d.a ? C.green : C.grey, d.a ? 'Attivo' : 'Disponibile')
           )
           y += 96
+          // Il volume dell'iPhone Spotify non lo fa regolare
+          if (d.a && d.s) {
+            this.items.push(button(14, y, 362, 60, 'Volume ' + (d.v === undefined ? '' : d.v + '%'), () => push({ url: 'page/volume', params: { v: d.v === undefined ? 50 : d.v, n: d.n } }), { radius: 20 }))
+            y += 68
+          }
         })
         if (!list.length) {
           this.items.push(text(30, 110, 330, 60, 22, r.ok ? C.grey : C.red, r.ok ? "Apri Spotify sull'iPhone" : message(r), true))

@@ -27,7 +27,7 @@ Page(
 
     build() {
       setup()
-      icon(162, 30, 66, 66, 'plus', () => this.change(10))
+      icon(162, 30, 66, 66, 'vol_up', () => this.change(10))
       rect(167, TOP, 56, H, 28, C.card2)
       this.bar = rect(167, TOP, 56, H, 28, C.white)
       icon(162, 354, 66, 66, 'minus', () => this.change(-10))

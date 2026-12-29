@@ -134,7 +134,8 @@ const token = () =>
 const call = (p, again) =>
   token().then((t) => {
     const options = { url: API + p.p, method: p.m || 'GET', headers: { Authorization: 'Bearer ' + t } }
-    if (options.method !== 'GET') {
+    // x: richiesta senza contenuto. Per salvare un brano Spotify rifiuta anche un contenuto vuoto
+    if (options.method !== 'GET' && !p.x) {
       options.headers['Content-Type'] = 'application/json'
       options.body = JSON.stringify(p.b || {})
     }
